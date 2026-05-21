@@ -2,6 +2,9 @@ import { useState, useRef, useCallback } from 'react'
 import { FiSend, FiMic, FiPaperclip, FiX, FiFile } from 'react-icons/fi'
 import { motion } from 'framer-motion'
 import GlassButton from '../Landing/GlassButton'
+import { useAppState } from '../../context/AppContext'
+import { voiceApi } from '../../services/api'
+import { t } from '../../i18n/strings'
 
 interface ChatInputProps {
   onSendMessage: (content: string, file?: File) => void
@@ -9,6 +12,8 @@ interface ChatInputProps {
 }
 
 export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
+  const { language } = useAppState()
+  const ui = t[language]
   const [input, setInput] = useState('')
   const [attachedFile, setAttachedFile] = useState<File | null>(null)
   const [isRecording, setIsRecording] = useState(false)
@@ -38,11 +43,11 @@ export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
     const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp',
       'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
     if (!validTypes.includes(file.type)) {
-      alert('Invalid file type. Please upload an image, PDF, or DOCX.')
+      alert(ui.fileInvalid)
       return
     }
     if (file.size > 20 * 1024 * 1024) {
-      alert('File too large. Maximum size is 20MB.')
+      alert(ui.fileTooLarge)
       return
     }
     setAttachedFile(file)
@@ -62,12 +67,9 @@ export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
         mediaRecorder.ondataavailable = (e) => chunksRef.current.push(e.data)
         mediaRecorder.onstop = async () => {
           const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-          stream.getTracks().forEach(t => t.stop())
+          stream.getTracks().forEach(tr => tr.stop())
           try {
-            const formData = new FormData()
-            formData.append('audio', blob, 'recording.webm')
-            const res = await fetch('/api/voice/transcribe', { method: 'POST', body: formData })
-            const data = await res.json()
+            const data = await voiceApi.transcribe(blob, language)
             if (data.text) setInput(prev => prev + (prev ? ' ' : '') + data.text)
           } catch (err) {
             console.error('Transcription failed:', err)
@@ -77,10 +79,10 @@ export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
         mediaRecorder.start()
         setIsRecording(true)
       } catch (err) {
-        alert('Microphone access denied.')
+        alert(ui.micDenied)
       }
     }
-  }, [isRecording])
+  }, [isRecording, language, ui])
 
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value)
@@ -105,17 +107,19 @@ export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
         <input type="file" ref={fileInputRef} onChange={handleFileSelect}
           accept="image/*,.pdf,.docx,.doc" className="hidden" />
         <GlassButton variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}
-          disabled={isTyping} title="Attach file">
+          disabled={isTyping} title={ui.attachFile}>
           <FiPaperclip className="w-5 h-5" />
         </GlassButton>
 
         <textarea ref={textareaRef} value={input} onChange={handleTextareaChange}
-          onKeyDown={handleKeyDown} placeholder="Ask anything about AOT..." disabled={isTyping}
+          onKeyDown={handleKeyDown}
+          placeholder={isRecording ? ui.placeholderRecording : ui.placeholder}
+          disabled={isTyping}
           rows={1}
           className="flex-1 px-4 py-3 bg-white/5 backdrop-blur-sm border border-white/20 rounded-xl text-white placeholder-white/40 resize-none focus:outline-none focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/20 transition-all" />
 
         <GlassButton variant="ghost" size="sm" onClick={handleVoiceRecord} disabled={isTyping}
-          className={isRecording ? 'bg-red-500/20 border-red-500/50' : ''} title="Record voice">
+          className={isRecording ? 'bg-red-500/20 border-red-500/50' : ''} title={ui.recordVoice}>
           <FiMic className={`w-5 h-5 ${isRecording ? 'text-red-400 animate-pulse' : ''}`} />
         </GlassButton>
 
@@ -127,9 +131,7 @@ export default function ChatInput({ onSendMessage, isTyping }: ChatInputProps) {
         </GlassButton>
       </div>
 
-      <p className="text-center text-xs text-white/30 mt-2">
-        Press Enter to send • Shift+Enter for new line
-      </p>
+      <p className="text-center text-xs text-white/30 mt-2">{ui.helpHint}</p>
     </div>
   )
 }

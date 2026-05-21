@@ -7,13 +7,12 @@ websockets==12.0
 # AI & ML
 langchain
 langchain-community
-langchain-google-genai
-google-generativeai>=0.8.0
 chromadb==0.5.0
+# chromadb 0.5.0 uses the removed np.float_; pin numpy until we upgrade chromadb.
+numpy<2
 sentence-transformers>=3.0.0
 
 # Web Scraping
-crawl4ai==0.4.0
 playwright>=1.49.0
 aiohttp==3.9.5
 requests==2.32.0
@@ -21,7 +20,10 @@ beautifulsoup4==4.12.3
 lxml>=5.3.0
 
 # Document Processing
-PyMuPDF
+# PyMuPDF imports as `fitz` (see app/utils/pdf_extractor.py). Pinned because
+# fresh venvs were missing it after a Python 3.12 -> 3.14 rebuild, silently
+# breaking PDF indexing.
+PyMuPDF>=1.24
 python-docx==1.1.2
 Pillow==10.4.0
 

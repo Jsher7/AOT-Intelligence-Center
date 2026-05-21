@@ -1,4 +1,5 @@
 """FastAPI application entry point."""
+import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -32,6 +33,22 @@ async def lifespan(app: FastAPI):
         scheduler.start()
     except Exception as e:
         logger.warning(f"Could not start scheduler: {e}")
+
+    # Pre-warm Ollama so the first user prompt doesn't pay the model-load cost.
+    # Fires-and-forgets so startup isn't blocked if Ollama is slow / unavailable.
+    async def _warm_llm():
+        try:
+            from app.services.llm_service import get_llm_service
+            # Bypass the AOT SYSTEM_PROMPT — a tiny prompt is enough to load
+            # the model into RAM without burning tokens on irrelevant context.
+            await asyncio.to_thread(
+                get_llm_service().generate,
+                "ping", "", "Reply with: ok", False, None,
+            )
+            logger.info("LLM pre-warm complete")
+        except Exception as e:
+            logger.warning(f"LLM pre-warm failed: {e}")
+    asyncio.create_task(_warm_llm())
 
     yield
 

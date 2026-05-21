@@ -56,13 +56,19 @@ export const chatApi = {
 }
 
 export const voiceApi = {
-  transcribe: async (audioBlob: Blob) => {
+  transcribe: async (audioBlob: Blob, language?: 'en' | 'hi' | 'bn') => {
     const formData = new FormData()
-    formData.append('audio', audioBlob)
+    formData.append('audio', audioBlob, 'recording.webm')
+    if (language) formData.append('language', language)
     const response = await api.post('/api/voice/transcribe', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
-    return response.data
+    return response.data as {
+      text: string
+      language: string
+      confidence: number
+      duration_seconds: number
+    }
   },
 }
 

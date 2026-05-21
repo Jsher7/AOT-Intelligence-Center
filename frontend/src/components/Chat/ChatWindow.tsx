@@ -7,13 +7,16 @@ import ChatInput from './ChatInput'
 import LiquidBackground from '../Landing/LiquidBackground'
 import { useAppState } from '../../context/AppContext'
 import { chatApi } from '../../services/api'
+import LanguageSelector from './LanguageSelector'
+import { t } from '../../i18n/strings'
 
 interface ChatWindowProps {
   onBack: () => void
 }
 
 export default function ChatWindow({ onBack }: ChatWindowProps) {
-  const { messages, addMessage, clearMessages, setTyping, isTyping } = useAppState()
+  const { messages, addMessage, clearMessages, setTyping, isTyping, language } = useAppState()
+  const ui = t[language]
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const [streamingContent, setStreamingContent] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
@@ -49,7 +52,7 @@ export default function ChatWindow({ onBack }: ChatWindowProps) {
     } catch (error: any) {
       addMessage({
         role: 'assistant',
-        content: `Sorry, I encountered an error: ${error.message || 'Please try again.'}`,
+        content: `${ui.errorPrefix} ${error.message || ''}`.trim(),
       })
     } finally {
       setTyping(false)
@@ -89,13 +92,16 @@ export default function ChatWindow({ onBack }: ChatWindowProps) {
             <FiArrowLeft className="w-5 h-5" />
           </GlassButton>
           <div>
-            <h1 className="text-lg font-semibold text-white">AOT Intelligence Center</h1>
-            <p className="text-xs text-white/50">Ask anything about AOT</p>
+            <h1 className="text-lg font-semibold text-white">{ui.appTitle}</h1>
+            <p className="text-xs text-white/50">{ui.appSubtitle}</p>
           </div>
         </div>
-        <GlassButton variant="ghost" size="sm" onClick={clearMessages} title="Clear chat">
-          <FiTrash2 className="w-4 h-4" />
-        </GlassButton>
+        <div className="flex items-center gap-2">
+          <LanguageSelector />
+          <GlassButton variant="ghost" size="sm" onClick={clearMessages} title={ui.clearChat}>
+            <FiTrash2 className="w-4 h-4" />
+          </GlassButton>
+        </div>
       </motion.header>
 
       <div className="relative z-10 flex-1 overflow-y-auto px-4 py-4">
@@ -107,11 +113,11 @@ export default function ChatWindow({ onBack }: ChatWindowProps) {
             >
               <div className="glass-panel p-8 max-w-md">
                 <h2 className="text-xl font-semibold text-white mb-4">
-                  Welcome to AOT Intelligence Center
+                  {ui.welcomeTitle}
                 </h2>
-                <p className="text-white/60 mb-4">I can help you with questions about:</p>
+                <p className="text-white/60 mb-4">{ui.welcomeBody}</p>
                 <div className="flex flex-wrap gap-2 justify-center">
-                  {['Admissions', 'Placements', 'Academics', 'Faculty', 'Campus Life', 'Courses'].map(topic => (
+                  {ui.topics.map(topic => (
                     <span key={topic}
                       className="px-3 py-1 rounded-full bg-violet-500/20 text-violet-300 text-sm">
                       {topic}

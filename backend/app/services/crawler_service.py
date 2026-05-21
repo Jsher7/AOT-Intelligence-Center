@@ -37,7 +37,11 @@ class AOTCrawler:
             url_domain == base_domain or 'aot.edu.in' in url_domain
         ) and not any(blocked in url for blocked in [
             '/cdn-cgi/', '/wp-admin/', '/wp-login.php', '/xmlrpc.php',
-            '?s=', '/feed/', '/comments/'
+            '?s=', '/feed/', '/comments/',
+            # Elementor/ElementsKit template + megamenu artifacts — pure chrome.
+            'elementskit_template=',
+            '/elementskit-content/dynamic-content-',
+            '/_elementskit/',
         ])
 
     def extract_links(self, soup: BeautifulSoup, current_url: str) -> List[str]:
@@ -48,20 +52,106 @@ class AOTCrawler:
                 links.append(full_url)
         return list(set(links))
 
+    # ---- Elementor-aware content extraction --------------------------------
+    # AOT pages have no <main>/<article>; they're built with Elementor. The
+    # real content lives in .elementor-widget-container blocks; the repeated
+    # site chrome lives in .elementor-location-header / .elementor-location-footer
+    # and .ekit-template-content-header/footer.
+
+    _CHROME_SELECTORS = (
+        'script', 'style', 'nav', 'footer', 'aside', 'header',
+        'form', 'iframe', 'noscript',
+    )
+    _CHROME_CLASS_FRAGMENTS = (
+        'elementor-location-header', 'elementor-location-footer',
+        'ekit-template-content-header', 'ekit-template-content-footer',
+        'site-header', 'site-footer',
+    )
+
     def extract_content(self, soup: BeautifulSoup) -> str:
-        for element in soup(['script', 'style', 'nav', 'footer', 'aside', 'header']):
+        # Strip global chrome by tag and by class fragment.
+        for element in soup(self._CHROME_SELECTORS):
             element.decompose()
-        main_content = (
-            soup.find('main') or soup.find('article') or
-            soup.find('div', class_=['content', 'main-content', 'entry-content']) or
-            soup.body
-        )
-        if main_content:
-            text = main_content.get_text(separator='\n', strip=True)
-            text = re.sub(r'\n{3,}', '\n\n', text)
-            text = re.sub(r' {2,}', ' ', text)
-            return text
-        return ""
+        for frag in self._CHROME_CLASS_FRAGMENTS:
+            for el in soup.select(f'[class*="{frag}"]'):
+                el.decompose()
+
+        text = self._extract_text_from_containers(soup)
+        if not text:
+            return ""
+        text = self._strip_global_chrome(text)
+        text = re.sub(r'\n{3,}', '\n\n', text)
+        text = re.sub(r' {2,}', ' ', text)
+        return text.strip()
+
+    def _extract_text_from_containers(self, soup: BeautifulSoup) -> str:
+        # Try semantic containers first.
+        for tag in ('main', 'article'):
+            el = soup.find(tag)
+            if el:
+                return el.get_text(separator='\n', strip=True)
+        for cls in ('entry-content', 'page-content', 'content', 'main-content'):
+            el = soup.find('div', class_=cls)
+            if el:
+                return el.get_text(separator='\n', strip=True)
+        # Elementor fallback: concatenate all widget containers.
+        widgets = soup.select('.elementor-widget-container')
+        if widgets:
+            parts = [w.get_text(separator='\n', strip=True) for w in widgets]
+            parts = [p for p in parts if p]
+            if parts:
+                return '\n\n'.join(parts)
+        # Last resort.
+        return soup.body.get_text(separator='\n', strip=True) if soup.body else ""
+
+    # Markers identified across the 113 captured AOT pages; reliable enough
+    # to strip without over-cutting.
+    _FOOTER_MARKERS = (
+        # Pre-footer global "Download" widget (present on 84/104 pages — strip
+        # before it pollutes chunks with placement-brochure / academic-calendar
+        # link text that the model otherwise parrots back as a "see the link"
+        # answer). Anchored on the "Download Placement Brochure" / "Download
+        # Academic Calendar" pair so we never cut a legitimate "Download"
+        # heading on pages like e-resources.
+        r'\nDownload\s*\nDownload Placement Brochure',
+        r'\nDownload\s*\nDownload Academic Calendar',
+        # Variant where the widget starts with a literal "Download Brochure"
+        # link rather than a bare "Download" heading (board-of-governors,
+        # international-conference). Both pages use it only as a widget link.
+        r'\nDownload Brochure\b',
+        r'\nAccreditation\s*&\s*Alliances\s*:-',
+        r'\nTotal Visitors:',
+        r'\n©\s*Copyright',
+        r'\nQuick\s*links\b',
+        r'\nVisit Our Old Website',
+    )
+
+    def _strip_global_chrome(self, text: str) -> str:
+        # --- Header: cut everything up to and including the "Home /" breadcrumb.
+        m = re.search(r'\bHome\s*/\s*\n', text)
+        if m:
+            text = text[m.end():]
+        else:
+            # Fallback: skip past the second occurrence of the contact email
+            # (the header repeats it twice in the global pattern).
+            idx = -1
+            for _ in range(2):
+                nxt = text.find('[email protected]', idx + 1)
+                if nxt == -1:
+                    break
+                idx = nxt
+            if idx != -1:
+                nl = text.find('\n', idx)
+                if nl != -1:
+                    text = text[nl + 1:]
+
+        # --- Footer: cut at the earliest footer signature we find.
+        cut = len(text)
+        for pat in self._FOOTER_MARKERS:
+            fm = re.search(pat, text)
+            if fm:
+                cut = min(cut, fm.start())
+        return text[:cut].rstrip()
 
     def extract_pdfs_and_docs(self, soup: BeautifulSoup, current_url: str) -> Dict[str, List[str]]:
         pdfs, docxs = [], []
@@ -183,15 +273,8 @@ class AOTCrawler:
         try:
             logger.info("Fetching sitemap URLs...")
             sitemap_urls = await self.fetch_sitemap_urls()
-            logger.info(f"Found {len(sitemap_urls)} URLs from sitemap")
-
-            important_pages = ["/", "/about/", "/admission/", "/academics/",
-                               "/placement-overview/", "/faculty-directory/",
-                               "/campus-facilities/", "/contact/"]
-            for page in important_pages:
-                full_url = urljoin(self.settings.aot_base_url, page)
-                if full_url not in sitemap_urls:
-                    sitemap_urls.insert(0, full_url)
+            sitemap_urls = [u for u in sitemap_urls if self.is_valid_url(u)]
+            logger.info(f"Found {len(sitemap_urls)} crawlable URLs from sitemap")
 
             for i, url in enumerate(sitemap_urls[:max_pages]):
                 if len(self.crawled_pages) >= max_pages:

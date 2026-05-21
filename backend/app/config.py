@@ -8,10 +8,14 @@ import os
 
 
 class Settings(BaseSettings):
-    gemini_api_key: str = Field(default="", env="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-1.5-flash", env="GEMINI_MODEL")
-    gemini_vision_model: str = Field(default="gemini-1.5-flash", env="GEMINI_VISION_MODEL")
-    embedding_model: str = Field(default="BAAI/bge-large-en-v1.5", env="EMBEDDING_MODEL")
+    # Local LLM via Ollama
+    ollama_base_url: str = Field(default="http://localhost:11434", env="OLLAMA_BASE_URL")
+    ollama_model: str = Field(default="qwen2.5:3b-instruct", env="OLLAMA_MODEL")
+    ollama_vision_model: str = Field(default="llava:7b", env="OLLAMA_VISION_MODEL")
+    ollama_timeout_seconds: int = Field(default=300, env="OLLAMA_TIMEOUT_SECONDS")
+
+    # Multilingual embedder (English + Hindi + Bengali). Small enough for 8GB RAM.
+    embedding_model: str = Field(default="intfloat/multilingual-e5-small", env="EMBEDDING_MODEL")
 
     chroma_persist_dir: str = Field(default="./data/chromadb", env="CHROMA_PERSIST_DIR")
     chroma_collection_pages: str = Field(default="aot_pages", env="CHROMA_COLLECTION_PAGES")
@@ -33,7 +37,7 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8000, env="API_PORT")
     api_reload: bool = Field(default=True, env="API_RELOAD")
 
-    whisper_model: str = Field(default="base", env="WHISPER_MODEL")
+    whisper_model: str = Field(default="small", env="WHISPER_MODEL")
 
     @property
     def base_dir(self) -> str:

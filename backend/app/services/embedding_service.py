@@ -1,4 +1,8 @@
-"""Embedding service using BGE-large-en-v1.5."""
+"""Embedding service.
+
+Default model: intfloat/multilingual-e5-small (English / Hindi / Bengali, 384-dim).
+Per the model card, e5 expects 'query: ' and 'passage: ' prefixes.
+"""
 from typing import List, Optional
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from app.config import get_settings
@@ -11,6 +15,7 @@ class EmbeddingService:
     def __init__(self):
         self.settings = get_settings()
         self._embeddings_model: Optional[HuggingFaceEmbeddings] = None
+        self._is_e5 = "e5" in self.settings.embedding_model.lower()
 
     @property
     def embeddings(self) -> HuggingFaceEmbeddings:
@@ -24,11 +29,17 @@ class EmbeddingService:
             logger.info("Embedding model loaded")
         return self._embeddings_model
 
+    def _prep_query(self, text: str) -> str:
+        return f"query: {text}" if self._is_e5 else text
+
+    def _prep_passage(self, text: str) -> str:
+        return f"passage: {text}" if self._is_e5 else text
+
     def embed_text(self, text: str) -> List[float]:
-        return self.embeddings.embed_query(text)
+        return self.embeddings.embed_query(self._prep_query(text))
 
     def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        return self.embeddings.embed_documents(texts)
+        return self.embeddings.embed_documents([self._prep_passage(t) for t in texts])
 
 
 _embedding_service: Optional[EmbeddingService] = None

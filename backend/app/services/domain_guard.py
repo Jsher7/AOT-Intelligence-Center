@@ -1,7 +1,8 @@
 """Domain enforcement - ensures all queries are AOT-related."""
 from typing import List, Tuple
 from app.models.schemas import DomainCheckResult
-from app.core.prompts import DOMAIN_REJECTION
+from app.core.prompts import DOMAIN_REJECTION, REJECTION_BY_LANG, GREETING_BY_LANG
+from app.utils.language import detect_language
 
 AOT_KEYWORDS = [
     "aot", "academy of technology", "aot kolkata",
@@ -47,6 +48,14 @@ class DomainGuard:
 
     def check_domain_relevance(self, query: str) -> "DomainCheckResult":
         from app.models.schemas import DomainCheckResult
+        lang = detect_language(query)
+
+        # Non-English: skip the English keyword filter; semantic similarity
+        # in rag_service.is_aot_related_with_semantic will decide.
+        if lang != "en":
+            return DomainCheckResult(is_aot_related=True, confidence=0.5,
+                                     matched_keywords=[])
+
         query_lower = query.lower()
         matched_keywords = [kw for kw in self._keyword_lower if kw in query_lower]
 
@@ -55,8 +64,10 @@ class DomainGuard:
             return DomainCheckResult(is_aot_related=True, confidence=confidence,
                                      matched_keywords=matched_keywords)
 
-        return DomainCheckResult(is_aot_related=False, confidence=0.9,
-                                 matched_keywords=[], rejection_message=DOMAIN_REJECTION)
+        return DomainCheckResult(
+            is_aot_related=False, confidence=0.9, matched_keywords=[],
+            rejection_message=REJECTION_BY_LANG.get(lang, DOMAIN_REJECTION),
+        )
 
     def enforce_domain(self, query: str) -> Tuple[bool, str]:
         result = self.check_domain_relevance(query)
@@ -65,25 +76,24 @@ class DomainGuard:
         return False, result.rejection_message
 
     def is_greeting(self, query: str) -> bool:
-        greetings = ["hi", "hello", "hey", "good morning", "good afternoon",
-                     "good evening", "greetings", "howdy"]
-        query_lower = query.strip().lower()
-        return any(g == query_lower or query_lower.startswith(f"{g} ") for g in greetings)
+        greetings = [
+            "hi", "hello", "hey", "good morning", "good afternoon",
+            "good evening", "greetings", "howdy",
+            # Hindi
+            "नमस्ते", "नमस्कार", "हैलो",
+            # Bengali
+            "নমস্কার", "হ্যালো", "হাই",
+        ]
+        q = query.strip().lower()
+        return any(g.lower() == q or q.startswith(f"{g.lower()} ") for g in greetings)
 
-    def get_greeting_response(self) -> str:
-        return """Welcome to the AOT Intelligence Center!
-I'm here to help you with anything related to the Academy of Technology (AOT). You can ask me about:
+    def get_greeting_response(self, query: str = "") -> str:
+        lang = detect_language(query) if query else "en"
+        return GREETING_BY_LANG.get(lang, GREETING_BY_LANG["en"])
 
-📊 **Admissions & Programs** - Courses, eligibility, fees, admission process
-💼 **Placements** - Company visits, packages, career opportunities
-🎓 **Academics** - Syllabus, faculty, departments, results
-🏠 **Campus Life** - Hostel, facilities, clubs, events
-📋 **Documents** - Notices, circulars, academic calendar
-
-How can I assist you today?"""
-
-    def get_rejection_response(self) -> str:
-        return DOMAIN_REJECTION
+    def get_rejection_response(self, query: str = "") -> str:
+        lang = detect_language(query) if query else "en"
+        return REJECTION_BY_LANG.get(lang, DOMAIN_REJECTION)
 
 
 _domain_guard: DomainGuard = None

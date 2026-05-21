@@ -21,17 +21,22 @@ class STTService:
             self._model = whisper.load_model(self.settings.whisper_model)
         return self._model
 
-    def transcribe(self, audio_path: str, language: str = "en") -> dict:
+    def transcribe(self, audio_path: str, language: Optional[str] = None) -> dict:
+        """Transcribe audio. If language is None, Whisper auto-detects.
+        Supported here: 'en', 'hi', 'bn' (Whisper handles all three natively)."""
         try:
-            result = self.model.transcribe(audio_path, language=language, fp16=False)
+            kwargs = {"fp16": False}
+            if language:
+                kwargs["language"] = language
+            result = self.model.transcribe(audio_path, **kwargs)
             return {
                 "text": result["text"].strip(),
-                "language": result.get("language", language),
+                "language": result.get("language", language or "en"),
                 "confidence": self._calculate_confidence(result)
             }
         except Exception as e:
             logger.error(f"Transcription error: {e}")
-            return {"text": "", "language": language, "confidence": 0.0}
+            return {"text": "", "language": language or "en", "confidence": 0.0}
 
     def _calculate_confidence(self, result: dict) -> float:
         segments = result.get("segments", [])
@@ -41,12 +46,13 @@ class STTService:
         return sum(confidences) / len(confidences)
 
     def transcribe_from_bytes(self, audio_bytes: bytes,
-                               file_extension: str = ".webm") -> dict:
+                               file_extension: str = ".webm",
+                               language: Optional[str] = None) -> dict:
         with tempfile.NamedTemporaryFile(suffix=file_extension, delete=False) as temp:
             temp.write(audio_bytes)
             temp_path = temp.name
         try:
-            return self.transcribe(temp_path)
+            return self.transcribe(temp_path, language=language)
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)

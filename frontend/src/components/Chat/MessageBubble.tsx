@@ -9,6 +9,17 @@ interface MessageBubbleProps {
 
 export default function MessageBubble({ message }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false)
+
+  if (message.role === 'system') {
+    return (
+      <div className="flex justify-center my-2">
+        <span className="text-xs text-white/50 italic bg-white/5 border border-white/10 rounded-full px-3 py-1">
+          {message.content}
+        </span>
+      </div>
+    )
+  }
+
   const isUser = message.role === 'user'
 
   const handleCopy = () => {
